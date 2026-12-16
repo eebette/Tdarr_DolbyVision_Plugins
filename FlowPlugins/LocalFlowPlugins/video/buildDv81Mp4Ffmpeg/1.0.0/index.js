@@ -478,15 +478,16 @@
                 const delayInfo = effectiveDelayMs !== 0 ? ` | delay=${effectiveDelaySec.toFixed(3)}s (${effectiveDelayMs}ms)` : "";
                 log(jobLog, `💬 Subtitle: ${filename} | lang=${lang} | OCR=${isOcr} | forced=${forced === "1"} | HI=${hearingImpaired === "1"} | VI=${visualImpaired === "1"} | default=${isDefault === "1"} | comment=${isComment === "1"}${delayInfo}`);
 
+                // Fail the flow: MP4 without its subtitles must not reach the library
                 try {
                     await runProcess(mp4boxPath, mp4Args, jobLog, "MP4Box");
                 } catch (err) {
-                    log(jobLog, `⚠️ MP4Box subtitle add failed for ${filename}: ${err.message}`);
-                    // Continue with remaining subtitles — don't fail the entire remux
+                    log(jobLog, `🚨 MP4Box subtitle add FAILED for ${filename}`);
+                    throw err;
                 }
             }
 
-            log(jobLog, `✅ MP4Box step complete — subtitles added`);
+            log(jobLog, `✅ MP4Box step complete — ${subtitleLines.length} subtitle track(s) added`);
         }
 
         log(jobLog, `🎉 SUCCESS — MP4 Created: ${outputFile}`);
