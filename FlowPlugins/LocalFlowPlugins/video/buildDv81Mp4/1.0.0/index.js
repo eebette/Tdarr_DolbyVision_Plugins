@@ -120,6 +120,10 @@
         });
     }
 
+    // Track kind (DASH role scheme): ffmpeg and ffprobe read it as the "forced"
+    // disposition. MP4Box has no "forced" import option.
+    const FORCED_KIND = "urn:mpeg:dash:role:2011=forced-subtitle";
+
     // Read chapters from the source container via ffprobe. Returns [{start, title}].
     function readChapters(inputPath) {
         return new Promise((resolve, reject) => {
@@ -351,11 +355,13 @@
         // --- Subtitle Tracks ---
         // Manifest order from extractAllSubtitles determines track order (default subtitle is first)
         // Manifest format: file|index|lang|codec|delay|forced|title|hearing_impaired|visual_impaired|default|comment
-        subtitleLines.forEach((line) => {
+        subtitleLines.forEach((line, subIdx) => {
             const [filename, , lang, codec, delay, forced, title, hearingImpaired, visualImpaired, isDefault, isComment] = line.split("|");
             const srtPath = path.join(subBaseDir, filename);
             const langFlag = lang ? `:lang=${lang}` : "";
-            const forcedFlag = forced === "1" ? ":forced" : "";
+            // Forced: kind set by track number. Tracks come out in -add order:
+            // video, one per audio line, one per subtitle line.
+            const kindArgs = forced === "1" ? ["-kind", `n${audioLines.length + subIdx + 2}=${FORCED_KIND}`] : [];
             const disableFlag = isDefault !== "1" ? ":disable" : "";
 
             // Convert delay from seconds to milliseconds for MP4Box
@@ -373,7 +379,7 @@
             const commentMark = isComment === "1" && !/\bcommentary\b/i.test(baseTitle) ? " [Commentary]" : "";
             const name = formatNameFlag(`${baseTitle}${forcedMark}${hiMark}${viMark}${commentMark}`, convMark);
 
-            mp4Args.push("-add", `${srtPath}${langFlag}${forcedFlag}${disableFlag}${delayFlag}${name}`);
+            mp4Args.push("-add", `${srtPath}${langFlag}${disableFlag}${delayFlag}${name}`, ...kindArgs);
             const delayInfo = delayMs !== 0 ? ` | delay=${delaySeconds.toFixed(3)}s (${delayMs}ms)` : "";
             log(jobLog, `💬 Subtitle: ${filename} | lang=${lang} | OCR=${isOcr} | forced=${forced === "1"} | HI=${hearingImpaired === "1"} | VI=${visualImpaired === "1"} | default=${isDefault === "1"} | comment=${isComment === "1"}${delayInfo}`);
         });

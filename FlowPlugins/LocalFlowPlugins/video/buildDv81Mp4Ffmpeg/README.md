@@ -74,4 +74,5 @@ Input File (MKV with DV 8.1) → Extract Audio Tracks → Extract Subtitles → 
 - Subtitles are added by MP4Box as `mov_text`; its temp file goes next to the output (`-tmp`)
 - Audio is copied as-is (assumes compatible format for MP4)
 - All track metadata (language, title, forced flag) is preserved
+- Forced subtitle tracks get the track kind `urn:mpeg:dash:role:2011` = `forced-subtitle` (MP4Box `-kind`), read by ffmpeg/ffprobe as the `forced` disposition
 - Command is logged with `📋 Command:` prefix for debugging

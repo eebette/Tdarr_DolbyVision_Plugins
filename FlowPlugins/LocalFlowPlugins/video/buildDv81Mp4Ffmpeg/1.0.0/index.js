@@ -19,7 +19,7 @@
 
     const fs = require("fs");
     const path = require("path");
-    const {spawn} = require("child_process");
+    const {spawn, execFileSync} = require("child_process");
 
     // Log helper (mirrors console + job log)
     function log(jobLog, msg) {
@@ -163,6 +163,10 @@
         if (parts.length > 0) return {program: parts[0], prefixArgs: parts.slice(1)};
         return {program: binPath, prefixArgs: []};
     }
+
+    // Track kind (DASH role scheme): ffmpeg and ffprobe read it as the "forced"
+    // disposition. MP4Box has no "forced" import option.
+    const FORCED_KIND = "urn:mpeg:dash:role:2011=forced-subtitle";
 
     function runProcess(cmd, cmdArgs, jobLog, label) {
         return new Promise((resolve, reject) => {
@@ -472,7 +476,12 @@
                 }
 
                 const langFlag = lang ? `:lang=${lang}` : "";
-                const forcedFlag = forced === "1" ? ":forced" : "";
+                // Forced: kind set by track number. New track is appended last.
+                const kindArgs = [];
+                if (forced === "1") {
+                    const probe = execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=index", "-of", "json", outputFile], {encoding: "utf-8"});
+                    kindArgs.push("-kind", `n${JSON.parse(probe).streams.length + 1}=${FORCED_KIND}`);
+                }
 
                 // The manifest "delay" field is the stream's start_time from ffprobe
                 // (the PTS of its first packet), NOT a timing offset. PgsToSrtPlus
@@ -499,7 +508,8 @@
                 const mp4Args = [
                     ...mp4box.prefixArgs,
                     "-tmp", path.dirname(outputFile),
-                    "-add", `${srtPath}${langFlag}${forcedFlag}${delayFlag}${nameFlag}`,
+                    "-add", `${srtPath}${langFlag}${delayFlag}${nameFlag}`,
+                    ...kindArgs,
                     outputFile
                 ];
 
