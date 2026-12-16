@@ -78,6 +78,14 @@
         return codecLabel ? `${prettyLang} - ${codecLabel}` : prettyLang;
     }
 
+    // MP4Box invocation: configured command (e.g. container, split on whitespace)
+    // wins over local binary path
+    function resolveMp4box(command, binPath) {
+        const parts = (command || "").toString().trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) return {program: parts[0], prefixArgs: parts.slice(1)};
+        return {program: binPath, prefixArgs: []};
+    }
+
     function runMP4Box(mp4boxPath, args) {
         const libPathPrefix = "/home/Tdarr/opt/gpac/usr/lib";
         const env = {
@@ -86,6 +94,7 @@
         };
         return new Promise((resolve, reject) => {
             const child = spawn(mp4boxPath, args, {stdio: "pipe", env});
+            const stderrLines = [];
 
             child.on("error", (err) => {
                 reject(new Error(`Failed to start MP4Box (${mp4boxPath}): ${err.message}`));
@@ -96,12 +105,17 @@
             });
 
             child.stderr.on("data", (data) => {
-                console.log(`[MP4Box] ${data.toString().trim()}`);
+                const output = data.toString().trim();
+                if (output) {
+                    console.log(`[MP4Box] ${output}`);
+                    stderrLines.push(output);
+                }
             });
 
             child.on("close", (code) => {
                 if (code === 0) return resolve();
-                reject(new Error(`MP4Box exited with code ${code}`));
+                // stderr tail into the error: job log shows why, not only the code
+                reject(new Error(`MP4Box exited with code ${code}\n${stderrLines.slice(-20).join("\n")}`));
             });
         });
     }
@@ -200,6 +214,14 @@
                 inputUI: { type: "directory" },
             },
             {
+                label: "MP4Box Command",
+                name: "mp4boxCommand",
+                tooltip: "Full command that runs MP4Box, split on whitespace (Install DV Tools sets this from its MP4Box Command input). When set it is used instead of MP4Box Path.",
+                inputType: "string",
+                defaultValue: "{{{args.variables.mp4boxCommand}}}",
+                inputUI: { type: "text" },
+            },
+            {
                 label: "Delete Sources After Remux",
                 name: "deleteSourcesAfterRemux",
                 tooltip: "Delete the source files used to build the MP4 after remux completes (BL HEVC, audio/subtitle exports and tracks, RPU).",
@@ -236,6 +258,7 @@
         const defaultRpuPath = path.join(args.workDir, `${baseName}_RPU.bin`);
         let rpuFilePath = userRpuInput.length > 0 ? userRpuInput : defaultRpuPath;
         const mp4boxPath = (resolveInput(args.inputs.mp4boxPath, args) || "").toString().trim();
+        const mp4box = resolveMp4box(resolveInput(args.inputs.mp4boxCommand, args), mp4boxPath);
 
         if (!blHevc) {
             log(jobLog, "🚫 Missing BL DV8.1 video path (input: BL DV8.1 HEVC Path).");
@@ -245,8 +268,8 @@
             log(jobLog, "🚫 Missing audio exports path (input: Audio Exports Path).");
             return {outputFileObj: inputFileObj, outputNumber: 1, variables: args.variables};
         }
-        if (!mp4boxPath) {
-            log(jobLog, "🚫 Missing MP4Box path (input: MP4Box Path).");
+        if (!mp4box.program) {
+            log(jobLog, "🚫 Missing MP4Box path (inputs: MP4Box Path, MP4Box Command).");
             return {outputFileObj: inputFileObj, outputNumber: 1, variables: args.variables};
         }
 
@@ -286,7 +309,9 @@
         const outputFile = path.join(workDir, `${baseName}.mp4`);
 
         // Build MP4Box args list
-        const mp4Args = ["-new", outputFile];
+        // -tmp: MP4Box temp files go next to the output, not into the process
+        // working directory (unwritable inside a container image)
+        const mp4Args = [...mp4box.prefixArgs, "-tmp", workDir, "-new", outputFile];
 
         // --- Video Track ---
         // Raw Annex-B carries no timestamps. Without :fps MP4Box takes the rate from the
@@ -370,13 +395,20 @@
             log(jobLog, "📑 Chapters: none in source container");
         }
 
-        log(jobLog, `MP4Box: ${mp4boxPath} args: ${mp4Args.join(" ")}`);
+        log(jobLog, `MP4Box: ${mp4box.program} args: ${mp4Args.join(" ")}`);
 
         try {
-            await runMP4Box(mp4boxPath, mp4Args);
+            await runMP4Box(mp4box.program, mp4Args);
         } catch (err) {
             console.error("🚨 MP4Box remux FAILED:", err.message);
             throw err;
+        }
+
+        // Work dir is made by Tdarr: its owner is the user the MP4 must belong to
+        const ownerUid = fs.statSync(workDir).uid;
+        const outputUid = fs.statSync(outputFile).uid;
+        if (outputUid !== ownerUid) {
+            throw new Error(`MP4Box wrote the MP4 as uid ${outputUid}, Tdarr work directory belongs to uid ${ownerUid}. Run the MP4Box command as the Tdarr user (docker: --user ${ownerUid}:<gid>).`);
         }
 
         log(jobLog, `🎉 SUCCESS — MP4 Created: ${outputFile}`);

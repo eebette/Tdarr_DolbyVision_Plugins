@@ -8,7 +8,7 @@
     /**
      * DV Tools Install Plugin
      * Installs:
-     * - GPAC / MP4Box (via .deb extraction, no root)
+     * - GPAC / MP4Box (via .deb extraction, no root), unless MP4Box Command set
      * - dovi_tool
      * - dotnet runtime
      * - PgsToSrt
@@ -18,7 +18,7 @@
     const fs = require("fs");
     const path = require("path");
     const https = require("https");
-    const {execSync} = require("child_process");
+    const {execSync, spawn} = require("child_process");
 
     process.env.DOTNET_CLI_TELEMETRY_OPTOUT = "1";
 
@@ -262,6 +262,42 @@
     }
 
     // -------------------------
+    // Run MP4Box once. Missing shared library, unreachable container runtime
+    // or bad command fails here, not after the remux.
+    // -------------------------
+    function verifyMP4Box(program, prefixArgs, libDir, jobLog) {
+        const cmdArgs = [...prefixArgs, "-version"];
+        const cmdStr = `${program} ${cmdArgs.join(" ")}`;
+        log(jobLog, `🔎 Checking MP4Box: ${cmdStr}`);
+
+        const env = {...process.env};
+        if (libDir) {
+            env.LD_LIBRARY_PATH = `${libDir}:${process.env.LD_LIBRARY_PATH || ""}`;
+        }
+
+        return new Promise((resolve, reject) => {
+            const child = spawn(program, cmdArgs, {stdio: "pipe", env});
+            const output = [];
+
+            child.on("error", (err) => {
+                reject(new Error(`MP4Box check failed, could not start "${cmdStr}": ${err.message}`));
+            });
+            child.stdout.on("data", (data) => output.push(data.toString()));
+            child.stderr.on("data", (data) => output.push(data.toString()));
+            child.on("close", (code) => {
+                const lines = output.join("").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                if (code !== 0) {
+                    reject(new Error(`MP4Box check failed, "${cmdStr}" exited with code ${code}\n${lines.slice(-20).join("\n")}`));
+                    return;
+                }
+                const versionLine = lines.find((l) => /version/i.test(l)) || lines[0] || "no version output";
+                log(jobLog, `✔ MP4Box OK: ${versionLine}`);
+                resolve();
+            });
+        });
+    }
+
+    // -------------------------
     // Plugin Details
     // -------------------------
     const details = () => ({
@@ -283,6 +319,19 @@
                 type: "string",
                 defaultValue: "",
                 inputUI: {type: "directory"},
+            },
+            {
+                label: "MP4Box Command",
+                name: "mp4boxCommand",
+                tooltip:
+                    "Optional: full command that runs MP4Box somewhere else, e.g. in a container. " +
+                    "Example: docker run --rm --user 1000:1000 -v /media:/media gpac/ubuntu:v26.07.0 MP4Box. " +
+                    "Split on whitespace. Run it as the Tdarr user and mount the cache directory at the same path. " +
+                    "When set, GPAC is not installed locally and the builders use this command. " +
+                    "Leave empty to install the GPAC nightly .deb (needs its shared libraries on the system).",
+                inputType: "string",
+                defaultValue: "",
+                inputUI: {type: "text"},
             }
         ],
         outputs: [{number: 1, tooltip: "Continue after tools installation"}],
@@ -304,11 +353,21 @@
         const OPT = optRoot;
 
         // ---------------------------------------
-        // Install MP4Box
+        // MP4Box: configured command, or local install
         // ---------------------------------------
-        const {mp4boxBin, libDir: mp4boxLibDir} =
-            await installMP4BoxFromDeb(jobLog, OPT);
-        await installLibjpeg(jobLog, OPT);
+        const mp4boxCommand = (resolveInput(args.inputs.mp4boxCommand, args) || "").toString().trim().split(/\s+/).filter(Boolean).join(" ");
+        let mp4boxBin = "";
+        let mp4boxLibDir = "";
+
+        if (mp4boxCommand) {
+            log(jobLog, "➡️ MP4Box Command set, skipping local GPAC install");
+            const [program, ...prefixArgs] = mp4boxCommand.split(" ");
+            await verifyMP4Box(program, prefixArgs, "", jobLog);
+        } else {
+            ({mp4boxBin, libDir: mp4boxLibDir} = await installMP4BoxFromDeb(jobLog, OPT));
+            await installLibjpeg(jobLog, OPT);
+            await verifyMP4Box(mp4boxBin, [], mp4boxLibDir, jobLog);
+        }
 
         // ---------------------------------------
         // Install mkvtoolnix
@@ -403,8 +462,10 @@
                 dvToolsInstalled: true,
 
                 // === OUTPUT BINARY PATHS ===
+                // Command mode: mp4boxBin + mp4boxLibDir empty, mp4boxCommand set
                 mp4boxBin,
                 mp4boxLibDir,
+                mp4boxCommand,
                 mkvextractBin,
                 mkvmergeBin,
                 doviToolBin,

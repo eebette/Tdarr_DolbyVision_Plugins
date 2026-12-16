@@ -24,6 +24,7 @@ Use this plugin when:
 - **Audio Exports Path** (string, optional): Path to `audio.exports` manifest. Defaults to `<cache>/<basename>_audio.exports`.
 - **Subtitle Exports Path** (string, optional): Path to `subtitles.exports` manifest. Defaults to `<cache>/<basename>_subtitles.exports`.
 - **Output Directory** (string, optional): Directory for output MP4. Defaults to Tdarr cache directory.
+- **MP4Box Command** (string, default `{{{args.variables.mp4boxCommand}}}`): Full command that runs MP4Box, split on whitespace (set by Install DV Tools). Empty: the local MP4Box binary from Install DV Tools (`args.variables.mp4boxBin`).
 - **Delete Sources After Remux** (boolean, default `true`): Delete audio/subtitle exports and track files after successful remux.
 
 ## Outputs
@@ -41,16 +42,19 @@ Use this plugin when:
      - `-tag:v hvc1` - Sets the video codec tag to hvc1 for MP4 compatibility
      - `-strict unofficial` - Allows unofficial codec features
    - All audio tracks from manifest with proper metadata (`-c:a copy`)
-   - All subtitle tracks from manifest with proper metadata (`-c:s mov_text`)
    - Language tags, titles, and disposition flags
    - `-f mp4` - Forces MP4 container format output
-3. Executes ffmpeg to create MP4
-4. Optionally deletes source files
-5. Returns new MP4 as output
+3. Executes ffmpeg to create MP4 (video + audio)
+4. Adds each subtitle track from the manifest with MP4Box (`mov_text`/`tx3g`). ffmpeg's MP4 muxer overflows on long `mov_text` tracks, MP4Box does not
+5. Optionally deletes source files
+6. Returns new MP4 as output
+
+If MP4Box fails for any subtitle track, or the MP4 changes owner during the MP4Box step (MP4Box command run as root), the flow fails. An MP4 without its subtitles is never passed on.
 
 ## Dependencies
 
 - `ffmpeg` available on PATH
+- MP4Box, when the file has subtitles: local install or `MP4Box Command`, both set up by Install DV Tools
 
 ## Example Flow
 
@@ -67,7 +71,7 @@ Input File (MKV with DV 8.1) → Extract Audio Tracks → Extract Subtitles → 
   - `hevc_mp4toannexb` bitstream filter ensures proper NAL unit format
   - `hvc1` tag provides MP4 container compatibility
   - `unofficial` flag allows Dolby Vision features
-- Subtitle format is converted to `mov_text` for MP4 compatibility
+- Subtitles are added by MP4Box as `mov_text`; its temp file goes next to the output (`-tmp`)
 - Audio is copied as-is (assumes compatible format for MP4)
 - All track metadata (language, title, forced flag) is preserved
 - Command is logged with `📋 Command:` prefix for debugging
