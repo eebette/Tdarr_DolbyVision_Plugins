@@ -9,7 +9,8 @@
   - `MP4Box Command` (string, default `{{{args.variables.mp4boxCommand}}}`): full command that runs MP4Box, split on whitespace. When set it is used instead of `MP4Box Path`.
   - `Delete Sources After Remux` (boolean, default true).
 - Output MP4: `<basename>.mp4` in the working directory.
-- Applies track language/forced flags; names are unquoted with spaces escaped.
+- Applies track language; names are unquoted with spaces escaped.
+- Forced subtitle tracks get the track kind `urn:mpeg:dash:role:2011` = `forced-subtitle` (MP4Box `-kind`), read by ffmpeg/ffprobe as the `forced` disposition.
 - MP4Box temp files go to the working directory (`-tmp`).
 - Fails the flow when MP4Box fails, or when the MP4 comes out owned by another user than the working directory (MP4Box command run as root).
 - Dependencies: MP4Box, either local with libs available at `/home/Tdarr/opt/gpac/usr/lib` (set via
