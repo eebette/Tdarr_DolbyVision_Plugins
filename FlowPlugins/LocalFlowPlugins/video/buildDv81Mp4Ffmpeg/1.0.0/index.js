@@ -156,6 +156,14 @@
         return codecLabel ? `${prettyLang} - ${codecLabel}` : prettyLang;
     }
 
+    // MP4Box invocation: configured command (e.g. container, split on whitespace)
+    // wins over local binary path
+    function resolveMp4box(command, binPath) {
+        const parts = (command || "").toString().trim().split(/\s+/).filter(Boolean);
+        if (parts.length > 0) return {program: parts[0], prefixArgs: parts.slice(1)};
+        return {program: binPath, prefixArgs: []};
+    }
+
     function runProcess(cmd, cmdArgs, jobLog, label) {
         return new Promise((resolve, reject) => {
             const cmdStr = `${cmd} ${cmdArgs.join(' ')}`;
@@ -242,6 +250,14 @@
                 inputType: "string",
                 defaultValue: "",
                 inputUI: { type: "directory" },
+            },
+            {
+                label: "MP4Box Command",
+                name: "mp4boxCommand",
+                tooltip: "Full command that runs MP4Box, split on whitespace (Install DV Tools sets this from its MP4Box Command input). Empty: local MP4Box binary from Install DV Tools.",
+                inputType: "string",
+                defaultValue: "{{{args.variables.mp4boxCommand}}}",
+                inputUI: { type: "text" },
             },
             {
                 label: "Delete Sources After Remux",
@@ -419,7 +435,12 @@
         const tempSrtFiles = [];
 
         if (subtitleLines.length > 0) {
-            const mp4boxPath = (args.variables?.mp4boxBin || "").trim() || "/home/Tdarr/opt/gpac/usr/bin/MP4Box";
+            const mp4box = resolveMp4box(
+                resolveInput(args.inputs.mp4boxCommand, args),
+                (args.variables?.mp4boxBin || "").trim() || "/home/Tdarr/opt/gpac/usr/bin/MP4Box"
+            );
+            // Owner as written by ffmpeg under the Tdarr user; MP4Box rewrites the file
+            const ownerUid = fs.statSync(outputFile).uid;
 
             // Compute video start_time offset. ffmpeg normalizes the output MP4
             // timeline to start at ~0, but PgsToSrtPlus extracts SRT timestamps
@@ -473,18 +494,30 @@
                 const trackTitle = `${baseTitle}${forcedMark}${hiMark}${viMark}${commentMark}${convMark}`;
                 const nameFlag = `:name=${trackTitle}`;
 
-                const mp4Args = ["-add", `${srtPath}${langFlag}${forcedFlag}${delayFlag}${nameFlag}`, outputFile];
+                // -tmp: MP4Box writes its temp copy next to the output, not into the
+                // process working directory (unwritable inside a container image)
+                const mp4Args = [
+                    ...mp4box.prefixArgs,
+                    "-tmp", path.dirname(outputFile),
+                    "-add", `${srtPath}${langFlag}${forcedFlag}${delayFlag}${nameFlag}`,
+                    outputFile
+                ];
 
                 const delayInfo = effectiveDelayMs !== 0 ? ` | delay=${effectiveDelaySec.toFixed(3)}s (${effectiveDelayMs}ms)` : "";
                 log(jobLog, `💬 Subtitle: ${filename} | lang=${lang} | OCR=${isOcr} | forced=${forced === "1"} | HI=${hearingImpaired === "1"} | VI=${visualImpaired === "1"} | default=${isDefault === "1"} | comment=${isComment === "1"}${delayInfo}`);
 
                 // Fail the flow: MP4 without its subtitles must not reach the library
                 try {
-                    await runProcess(mp4boxPath, mp4Args, jobLog, "MP4Box");
+                    await runProcess(mp4box.program, mp4Args, jobLog, "MP4Box");
                 } catch (err) {
                     log(jobLog, `🚨 MP4Box subtitle add FAILED for ${filename}`);
                     throw err;
                 }
+            }
+
+            const newOwnerUid = fs.statSync(outputFile).uid;
+            if (newOwnerUid !== ownerUid) {
+                throw new Error(`MP4Box changed the owner of the MP4 from uid ${ownerUid} to uid ${newOwnerUid}. Run the MP4Box command as the Tdarr user (docker: --user ${ownerUid}:<gid>).`);
             }
 
             log(jobLog, `✅ MP4Box step complete — ${subtitleLines.length} subtitle track(s) added`);

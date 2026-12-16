@@ -6,8 +6,11 @@
   - `Subtitle Exports Path` (string, defaults to Tdarr cache `<basename>_subtitles.exports`).
   - `RPU Path` (string, defaults to Tdarr cache `<basename>_RPU.bin`).
   - `MP4Box Path` (string, default `{{{args.variables.mp4boxBin}}}`).
+  - `MP4Box Command` (string, default `{{{args.variables.mp4boxCommand}}}`): full command that runs MP4Box, split on whitespace. When set it is used instead of `MP4Box Path`.
   - `Delete Sources After Remux` (boolean, default true).
 - Output MP4: `<basename>.mp4` in the working directory.
 - Applies track language/forced flags; names are unquoted with spaces escaped.
-- Dependencies: MP4Box with libs available at `/home/Tdarr/opt/gpac/usr/lib` (set via
-  LD_LIBRARY_PATH). Install via the Install DV Tools plugin.
+- MP4Box temp files go to the working directory (`-tmp`).
+- Fails the flow when MP4Box fails, or when the MP4 comes out owned by another user than the working directory (MP4Box command run as root).
+- Dependencies: MP4Box, either local with libs available at `/home/Tdarr/opt/gpac/usr/lib` (set via
+  LD_LIBRARY_PATH) or through `MP4Box Command`. Both are set up by the Install DV Tools plugin.
