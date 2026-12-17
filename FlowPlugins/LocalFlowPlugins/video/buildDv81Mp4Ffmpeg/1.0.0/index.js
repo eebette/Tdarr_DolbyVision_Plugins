@@ -529,6 +529,8 @@
             if (newOwnerUid !== ownerUid) {
                 throw new Error(`MP4Box changed the owner of the MP4 from uid ${ownerUid} to uid ${newOwnerUid}. Run the MP4Box command as the Tdarr user (docker: --user ${ownerUid}:<gid>).`);
             }
+            // MP4Box in container ignores Tdarr umask
+            fs.chmodSync(outputFile, 0o666 & ~process.umask());
 
             log(jobLog, `✅ MP4Box step complete — ${subtitleLines.length} subtitle track(s) added`);
         }

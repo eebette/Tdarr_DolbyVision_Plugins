@@ -416,6 +416,8 @@
         if (outputUid !== ownerUid) {
             throw new Error(`MP4Box wrote the MP4 as uid ${outputUid}, Tdarr work directory belongs to uid ${ownerUid}. Run the MP4Box command as the Tdarr user (docker: --user ${ownerUid}:<gid>).`);
         }
+        // MP4Box in container ignores Tdarr umask
+        fs.chmodSync(outputFile, 0o666 & ~process.umask());
 
         log(jobLog, `🎉 SUCCESS — MP4 Created: ${outputFile}`);
 
