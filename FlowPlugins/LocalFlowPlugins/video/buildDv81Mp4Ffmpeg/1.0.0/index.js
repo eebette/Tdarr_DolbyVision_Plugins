@@ -476,6 +476,7 @@
                 }
 
                 const langFlag = lang ? `:lang=${lang}` : "";
+                const disableFlag = isDefault !== "1" ? ":disable" : "";
                 // Forced: kind set by track number. New track is appended last.
                 const kindArgs = [];
                 if (forced === "1") {
@@ -508,7 +509,7 @@
                 const mp4Args = [
                     ...mp4box.prefixArgs,
                     "-tmp", path.dirname(outputFile),
-                    "-add", `${srtPath}${langFlag}${delayFlag}${nameFlag}`,
+                    "-add", `${srtPath}${langFlag}${disableFlag}${delayFlag}${nameFlag}`,
                     ...kindArgs,
                     outputFile
                 ];
