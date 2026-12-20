@@ -296,14 +296,25 @@
         // --- Build original disposition map ---
         // Tdarr's working copy may have artificial default flags set by ffmpeg during
         // intermediate remuxing (ffmpeg sets default=1 on the first stream of each type).
-        // Use the original library file's disposition flags instead, matched by stream index.
+        // Use the original library file's disposition flags instead.
+        // Index shifts when earlier steps filter or reorder streams. Match by language,
+        // title, codec, forced flag; same-key streams pair in order.
+        const streamKey = (s) => JSON.stringify(
+            [s.tags?.language, s.tags?.title, s.codec_name, s.disposition?.forced ? 1 : 0]);
         const originalSubStreams = (args.originalLibraryFile?.ffProbeData?.streams || [])
             .filter(s => s.codec_type === "subtitle");
-        const originalDispositionMap = new Map();
+        const originalByKey = new Map();
         for (const s of originalSubStreams) {
-            originalDispositionMap.set(s.index, s.disposition || {});
+            const key = streamKey(s);
+            originalByKey.set(key, [...(originalByKey.get(key) || []), s.disposition || {}]);
         }
-        const hasOriginalData = originalDispositionMap.size > 0;
+        // Working copy stream index -> original disposition
+        const originalDispositionMap = new Map();
+        for (const s of allSubStreams) {
+            const original = (originalByKey.get(streamKey(s)) || []).shift();
+            if (original) originalDispositionMap.set(s.index, original);
+        }
+        const hasOriginalData = originalSubStreams.length > 0;
         if (hasOriginalData) {
             log(jobLog, `ℹ Using disposition flags from original file: ${args.originalLibraryFile.file}`);
         } else {
