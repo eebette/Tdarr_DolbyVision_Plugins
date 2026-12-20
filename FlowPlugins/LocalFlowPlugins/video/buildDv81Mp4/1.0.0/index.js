@@ -329,10 +329,17 @@
         mp4Args.push("-add", `${blHevc}#video:dvp=8.1:fps=${fps}`);
 
         // --- Audio Tracks ---
-        audioLines.forEach((line) => {
+        // MP4Box enables every added track, ffprobe reports enabled track as default.
+        // Keep working copy's default. None marked = first track, as ffmpeg mov muxer does.
+        const audioStreams = (inputFileObj.ffProbeData?.streams || []).filter((s) => s.codec_type === "audio");
+        const audioDefaults = audioLines.map((line) => audioStreams[Number(line.split("|")[1])]?.disposition?.default === 1);
+        if (!audioDefaults.includes(true)) audioDefaults[0] = true;
+
+        audioLines.forEach((line, audioIdx) => {
             const [filename, , newCodec, origCodec, delay, lang, title] = line.split("|");
             const filePath = path.join(audioBaseDir, filename);
             const langFlag = lang ? `:lang=${lang}` : "";
+            const disableFlag = audioDefaults[audioIdx] ? "" : ":disable";
 
             // Convert delay from seconds to milliseconds for MP4Box
             const delaySeconds = parseFloat(delay || 0);
@@ -346,10 +353,10 @@
             // #audio: import only the audio track(s). Containerised exports (.m4a from the
             // FLAC->ALAC branch) also carry a chapter text track that MP4Box would otherwise
             // import as a junk subtitle track named after the audio.
-            mp4Args.push("-add", `${filePath}#audio${langFlag}${delayFlag}${name}`);
+            mp4Args.push("-add", `${filePath}#audio${langFlag}${disableFlag}${delayFlag}${name}`);
 
             const delayInfo = delayMs > 0 ? ` | delay=${delaySeconds.toFixed(3)}s (${delayMs}ms)` : "";
-            log(jobLog, `🎧 Audio: ${filename} | lang=${lang} | converted=${isConverted}${delayInfo}`);
+            log(jobLog, `🎧 Audio: ${filename} | lang=${lang} | converted=${isConverted} | default=${audioDefaults[audioIdx]}${delayInfo}`);
         });
 
         // --- Subtitle Tracks ---
