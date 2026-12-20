@@ -330,6 +330,10 @@
             return stream.disposition?.default ? 1 : 0;
         };
 
+        // Reorder steps drop these flags from working copy; original keeps them.
+        const getFlag = (stream, flag) =>
+            (originalDispositionMap.get(stream.index)?.[flag] || stream.disposition?.[flag]) ? 1 : 0;
+
         // Build PGS-relative index mapping (across all languages)
         // PgsToSrtPlus's --track flag uses 0-based index within all PGS tracks in the file
         const allPgsStreams = allSubStreams.filter(s => isPgs(s.codec_name));
@@ -407,10 +411,10 @@
                     delay: parseFloat(s.start_time || 0),
                     forced: s.disposition?.forced ? 1 : 0,
                     title: preserveMetadata ? (title || "") : "",
-                    hearingImpaired: s.disposition?.hearing_impaired ? 1 : 0,
-                    visualImpaired: s.disposition?.visual_impaired ? 1 : 0,
+                    hearingImpaired: getFlag(s, "hearing_impaired"),
+                    visualImpaired: getFlag(s, "visual_impaired"),
                     isDefault: getOriginalDefault(s),
-                    isComment: s.disposition?.comment ? 1 : 0,
+                    isComment: getFlag(s, "comment"),
                     isImageBased: false,
                 });
             }
@@ -444,7 +448,7 @@
             } else {
                 // Select all forced tracks + first non-forced, non-commentary track
                 const forced = pgsStreams.filter(s => s.disposition?.forced);
-                const main = pgsStreams.find(s => !s.disposition?.forced && !s.disposition?.comment);
+                const main = pgsStreams.find(s => !s.disposition?.forced && !getFlag(s, "comment"));
                 tracksToExtract = [...forced];
                 if (main) tracksToExtract.push(main);
                 if (tracksToExtract.length === 0) tracksToExtract = [pgsStreams[0]];
@@ -543,10 +547,10 @@
                     delay: parseFloat(s.start_time || 0),
                     forced: s.disposition?.forced ? 1 : 0,
                     title: preserveMetadata ? (title || "") : "",
-                    hearingImpaired: s.disposition?.hearing_impaired ? 1 : 0,
-                    visualImpaired: s.disposition?.visual_impaired ? 1 : 0,
+                    hearingImpaired: getFlag(s, "hearing_impaired"),
+                    visualImpaired: getFlag(s, "visual_impaired"),
                     isDefault: getOriginalDefault(s),
-                    isComment: s.disposition?.comment ? 1 : 0,
+                    isComment: getFlag(s, "comment"),
                     isImageBased: true,
                 });
             }
