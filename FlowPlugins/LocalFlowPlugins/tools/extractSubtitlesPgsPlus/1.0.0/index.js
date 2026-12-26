@@ -88,20 +88,22 @@
                 reject(spawnErr);
             });
 
-            child.stdout.on("data", (data) => {
+            // Output tail into the error: job log shows why, not only the code
+            const tail = [];
+            const onOutput = (data) => {
                 const output = data.toString().trim();
-                if (output) console.log(`[PgsToSrtPlus] ${output}`);
-            });
-
-            child.stderr.on("data", (data) => {
-                const output = data.toString().trim();
-                if (output) console.log(`[PgsToSrtPlus] ${output}`);
-            });
+                if (!output) return;
+                console.log(`[PgsToSrtPlus] ${output}`);
+                tail.push(...output.split(/[\r\n]+/));
+                tail.splice(0, tail.length - 20);
+            };
+            child.stdout.on("data", onOutput);
+            child.stderr.on("data", onOutput);
 
             child.on("close", (code) => {
                 if (timer) clearTimeout(timer);
                 if (code === 0) return resolve();
-                const err = new Error(`${program} exited with code ${code}`);
+                const err = new Error(`${program} exited with code ${code}\n${tail.join("\n")}`);
                 err.exitCode = code;
                 reject(err);
             });
@@ -504,10 +506,11 @@
                             `PgsToSrtPlus: cannot start "${runCmdParts[0]}" (${err.code || "spawn error"}) — failing flow instead of extracting nothing. `
                             + "Check the docker binary / permissions on this Tdarr node and requeue.");
                     }
+                    // One failed track = variant silently short one subtitle track. Fail loud.
                     log(jobLog, `  🚨 PgsToSrtPlus failed for track idx=${ffmpegIdx} (pgs#${pgsIdx}): ${err.message}`);
-                    log(jobLog, `  ⏭ Skipping to next track...`);
-                    pgsTracksFailed += 1;
-                    continue;
+                    throw new Error(
+                        `PgsToSrtPlus: OCR failed for PGS track idx=${ffmpegIdx} (pgs#${pgsIdx}) — failing flow instead of dropping the subtitle track. `
+                        + "See the tool output above, then requeue.");
                 }
 
                 // PgsToSrtPlus writes to auto-generated name: {inputBaseName}.{lang}.srt
@@ -556,9 +559,8 @@
             }
         }
 
-        // --- Every PGS track we tried failed: the OCR backend is effectively down on this node
-        //     (exit-code-1 storms, dind unreachable, ...). Partial failures still pass through,
-        //     but a clean sweep means a silently subtitle-less variant — fail the flow instead. ---
+        // --- Every PGS track we tried ran but left no output file: nothing usable from OCR on
+        //     this node. A clean sweep means a silently subtitle-less variant — fail the flow. ---
         if (pgsTracksAttempted > 0 && pgsTracksFailed === pgsTracksAttempted) {
             log(jobLog, `  🚨 All ${pgsTracksAttempted} PGS track(s) failed OCR — failing flow.`);
             throw new Error(
