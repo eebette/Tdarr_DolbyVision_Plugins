@@ -326,7 +326,11 @@
             throw new Error(`Source container declares no video frame rate (avg_frame_rate=${fps}); refusing to guess`);
         }
         log(jobLog, `🎬 Video: ${blHevc} | fps=${fps} (container)`);
-        mp4Args.push("-add", `${blHevc}#video:dvp=8.1:fps=${fps}`);
+        // :dvp sets sample description 1 only. Parameter set change mid-stream opens
+        // another one, compat id auto-detected there (6 for BT.2020 PQ, top-left chroma).
+        // sopt pins profile + compat id in the reframer: every description gets 8.1.
+        // sopt must stay last.
+        mp4Args.push("-add", `${blHevc}#video:dvp=8.1:fps=${fps}:sopt:dv_profile=8:dv_compatid=hdr10`);
 
         // --- Audio Tracks ---
         // MP4Box enables every added track, ffprobe reports enabled track as default.
