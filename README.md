@@ -59,6 +59,7 @@ Prereqs: `curl` or `wget`, and `tar` (standard on most distros).
 - `tools/fixEnglishSubtitles`: Cleans common English OCR errors in SRT files listed in `subtitles.exports` with conservative (but common) character/word fixes.
 - `tools/cleanupDvCache`: Cleans up temporary Dolby Vision processing files from the cache directory.
 - `tools/arrManualImport`: Hands the finished file to Radarr/Sonarr's Manual Import command (move mode). The arr parses the file, names it from its own naming policy and mediainfo, moves it into the library in one step and replaces the previous file. Nothing is guessed: series/movie, episodes, quality, languages and release group all come from the arr's own parse, and any rejection fails the flow. Replaces the copy → notify → rename → notify → cleanup chain, so watchers and Bazarr never see an interim name.
+- `tools/arrRemoveFile`: Deletes the file(s) a Radarr/Sonarr instance holds for the movie or episode(s) of the original library file (matched by the `[tmdbid-N]`/`[tvdbid-N]` tag in its name; episodes from the arr's own parse). For a branch that builds no new file for that instance, so a file built from an earlier release does not stay behind.
 
 #### dovi_tool Conversion Modes
 The `convertHevc` plugin supports the following dovi_tool modes:
